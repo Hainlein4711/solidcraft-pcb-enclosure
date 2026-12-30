@@ -1,0 +1,11 @@
+{
+  "entry": "build-enclosure",
+  "description": "Refuse building an enclosure when no PCB body is selected.",
+  "design": "sample-pcb-4hole.sc",
+  "params": {
+    "pcb_body": []
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

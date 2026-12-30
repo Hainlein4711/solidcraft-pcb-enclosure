@@ -1,0 +1,12 @@
+{
+  "entry": "build-enclosure",
+  "description": "Refuse wall thickness below 1.2 mm.",
+  "design": "sample-pcb-4hole.sc",
+  "params": {
+    "pcb_body": ["Sample PCB"],
+    "wall": 0.4
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

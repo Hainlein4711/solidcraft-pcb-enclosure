@@ -1,0 +1,20 @@
+{
+  "entry": "pcb-tray",
+  "description": "Build an open PCB carrier tray with auto-detected standoffs.",
+  "design": "sample-pcb-4hole.sc",
+  "params": {
+    "pcb_body": ["Sample PCB"]
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "pcb_body": "Sample PCB",
+        "detected_holes": 4,
+        "standoffs": 4
+      }
+    },
+    "model": {
+      "body_count": 2
+    }
+  }
+}

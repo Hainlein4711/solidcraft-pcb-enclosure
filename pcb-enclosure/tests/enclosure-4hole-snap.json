@@ -1,0 +1,24 @@
+{
+  "entry": "build-enclosure",
+  "description": "Build a snap-lid enclosure from a 4-hole PCB, auto-detecting all 4 mounting hole standoffs.",
+  "design": "sample-pcb-4hole.sc",
+  "params": {
+    "pcb_body": ["Sample PCB"],
+    "lid_style": "snap",
+    "connector_wall": "front",
+    "vent_slots": true
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "pcb_body": "Sample PCB",
+        "detected_holes": 4,
+        "standoffs": 4,
+        "lid_style": "snap"
+      }
+    },
+    "model": {
+      "body_count": 3
+    }
+  }
+}
