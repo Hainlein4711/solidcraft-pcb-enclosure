@@ -1,0 +1,19 @@
+{
+  "entry": "build-enclosure",
+  "description": "Auto-detect a KiCad-style PCB body, tall component keep-out headroom, and edge connector cutout without explicit selection.",
+  "design": "sample-kicad-bridge.sc",
+  "params": {
+    "lid_style": "snap",
+    "connector_wall": "none"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "pcb_body": "PCB",
+        "detected_components": 2,
+        "effective_headroom_mm": 20.0,
+        "auto_connector_cutouts": 1
+      }
+    }
+  }
+}

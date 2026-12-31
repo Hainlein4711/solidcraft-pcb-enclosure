@@ -10,6 +10,8 @@ pub const CONNECTOR_WALLS: &[&str] = &["none", "left", "right", "front", "back"]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
     pub auto_detect_holes: bool,
+    pub auto_detect_components: bool,
+    pub component_margin: f64,
     pub clearance: f64,
     pub wall: f64,
     pub floor: f64,
@@ -28,6 +30,8 @@ pub struct Request {
 pub fn request(params: &Value) -> Result<Request, PlanError> {
     Ok(Request {
         auto_detect_holes: boolean(params, "auto_detect_holes", true)?,
+        auto_detect_components: boolean(params, "auto_detect_components", true)?,
+        component_margin: number(params, "component_margin", 2.0, (0.5, 15.0))?,
         clearance: number(params, "clearance", 0.5, (0.1, 5.0))?,
         wall: number(params, "wall", 2.2, (1.2, 6.0))?,
         floor: number(params, "floor", 2.0, (1.2, 6.0))?,
@@ -44,12 +48,82 @@ pub fn request(params: &Value) -> Result<Request, PlanError> {
     })
 }
 
+pub fn effective_headroom(r: &Request, pcb: &PcbSpec) -> f64 {
+    if r.auto_detect_components && pcb.max_top_component_height > 0.0 {
+        r.headroom
+            .max(round(pcb.max_top_component_height + r.component_margin))
+            .min(120.0)
+    } else {
+        r.headroom
+    }
+}
+
+pub fn effective_standoff(r: &Request, pcb: &PcbSpec) -> f64 {
+    if r.auto_detect_components && pcb.max_bottom_component_depth > 0.0 {
+        r.standoff_height
+            .max(round(pcb.max_bottom_component_depth + 1.0))
+            .min(30.0)
+    } else {
+        r.standoff_height
+    }
+}
+
+#[derive(Clone, Copy)]
+struct WallFrame {
+    x0: f64,
+    outer_w: f64,
+    outer_d: f64,
+    pcb_ox: f64,
+    pcb_oy: f64,
+    wall_t: f64,
+}
+
+fn wall_cutout_box(
+    wall: &str,
+    offset_along: f64,
+    width: f64,
+    cz0: f64,
+    cz1: f64,
+    f: WallFrame,
+) -> Option<([f64; 3], [f64; 3])> {
+    if cz1 <= cz0 + 1.0 {
+        return None;
+    }
+    Some(match wall {
+        "front" => {
+            let cx = f.pcb_ox + offset_along;
+            ([cx - width * 0.5, -OVERRUN, cz0], [cx + width * 0.5, f.wall_t + OVERRUN, cz1])
+        }
+        "back" => {
+            let cx = f.pcb_ox + offset_along;
+            (
+                [cx - width * 0.5, f.outer_d - f.wall_t - OVERRUN, cz0],
+                [cx + width * 0.5, f.outer_d + OVERRUN, cz1],
+            )
+        }
+        "left" => {
+            let cy = f.pcb_oy + offset_along;
+            ([f.x0 - OVERRUN, cy - width * 0.5, cz0], [f.x0 + f.wall_t + OVERRUN, cy + width * 0.5, cz1])
+        }
+        "right" => {
+            let cy = f.pcb_oy + offset_along;
+            (
+                [f.x0 + f.outer_w - f.wall_t - OVERRUN, cy - width * 0.5, cz0],
+                [f.x0 + f.outer_w + OVERRUN, cy + width * 0.5, cz1],
+            )
+        }
+        _ => return None,
+    })
+}
+
 pub fn steps(r: &Request, pcb: &PcbSpec, x0: f64) -> Vec<Step> {
     let inner_w = pcb.width + 2.0 * r.clearance;
     let inner_d = pcb.depth + 2.0 * r.clearance;
     let outer_w = inner_w + 2.0 * r.wall;
     let outer_d = inner_d + 2.0 * r.wall;
-    let outer_h = r.floor + r.standoff_height + pcb.thickness + r.headroom;
+    let eff_standoff = effective_standoff(r, pcb);
+    let eff_headroom = effective_headroom(r, pcb);
+    let outer_h = r.floor + eff_standoff + pcb.thickness + eff_headroom;
 
     let base_name = "PCB Enclosure Base";
     let mut out = vec![box_step(
@@ -83,7 +157,7 @@ pub fn steps(r: &Request, pcb: &PcbSpec, x0: f64) -> Vec<Step> {
             base_name,
             [cx, cy, r.floor - 0.1],
             r.standoff_od,
-            r.standoff_height + 0.1,
+            eff_standoff + 0.1,
             "join",
         ));
         out.push(cylinder_step(
@@ -92,55 +166,72 @@ pub fn steps(r: &Request, pcb: &PcbSpec, x0: f64) -> Vec<Step> {
             base_name,
             [cx, cy, r.floor - 0.1],
             r.screw_hole,
-            r.standoff_height + 0.3,
+            eff_standoff + 0.3,
             "cut",
         ));
     }
 
-    // Connector cutout on the selected wall
-    if r.connector_wall != "none" {
-        let cz0 = r.floor + r.standoff_height;
-        let cz1 = (cz0 + r.connector_height).min(outer_h - 1.5);
-        if cz1 > cz0 + 1.0 {
-            let cw = r.connector_width.min(inner_w - 4.0).min(inner_d - 4.0).max(3.0);
-            let (min, max) = match r.connector_wall.as_str() {
-                "front" => {
-                    let cx = x0 + outer_w * 0.5;
-                    ([cx - cw * 0.5, -OVERRUN, cz0], [cx + cw * 0.5, r.wall + OVERRUN, cz1])
-                }
-                "back" => {
-                    let cx = x0 + outer_w * 0.5;
-                    (
-                        [cx - cw * 0.5, outer_d - r.wall - OVERRUN, cz0],
-                        [cx + cw * 0.5, outer_d + OVERRUN, cz1],
-                    )
-                }
-                "left" => {
-                    let cy = outer_d * 0.5;
-                    ([x0 - OVERRUN, cy - cw * 0.5, cz0], [x0 + r.wall + OVERRUN, cy + cw * 0.5, cz1])
-                }
-                "right" => {
-                    let cy = outer_d * 0.5;
-                    (
-                        [x0 + outer_w - r.wall - OVERRUN, cy - cw * 0.5, cz0],
-                        [x0 + outer_w + OVERRUN, cy + cw * 0.5, cz1],
-                    )
-                }
-                _ => ([0.0; 3], [0.0; 3]),
-            };
+    let wf = WallFrame {
+        x0,
+        outer_w,
+        outer_d,
+        pcb_ox,
+        pcb_oy,
+        wall_t: r.wall,
+    };
+    // Auto-detected edge connector cutouts from KiCad keep-outs
+    let mut cutout_walls: Vec<(&str, f64, f64)> = Vec::new();
+    for conn in &pcb.auto_connectors {
+        let cz0 = r.floor + eff_standoff + conn.z_bottom;
+        let cz1 = (r.floor + eff_standoff + conn.z_top).min(outer_h - 1.5);
+        if let Some((min, max)) = wall_cutout_box(
+            &conn.wall,
+            conn.offset_along,
+            conn.width,
+            cz0,
+            cz1,
+            wf,
+        ) {
             out.push(box_step(0, false, base_name, min, max, "cut"));
+            cutout_walls.push((conn.wall.as_str(), cz0, cz1));
         }
     }
 
-    // Side ventilation slots along left/right walls (high up)
+    // Manual connector cutout on the selected wall (if no auto-cutout already on that wall)
+    if r.connector_wall != "none"
+        && !cutout_walls.iter().any(|(w, _, _)| *w == r.connector_wall)
+    {
+        let cz0 = r.floor + eff_standoff;
+        let cz1 = (cz0 + r.connector_height).min(outer_h - 1.5);
+        let cw = r.connector_width.min(inner_w - 4.0).min(inner_d - 4.0).max(3.0);
+        let center_along = match r.connector_wall.as_str() {
+            "front" | "back" => pcb.width * 0.5,
+            _ => pcb.depth * 0.5,
+        };
+        if let Some((min, max)) = wall_cutout_box(
+            &r.connector_wall,
+            center_along,
+            cw,
+            cz0,
+            cz1,
+            wf,
+        ) {
+            out.push(box_step(0, false, base_name, min, max, "cut"));
+            cutout_walls.push((r.connector_wall.as_str(), cz0, cz1));
+        }
+    }
+
+    // Side ventilation slots along left/right walls (high up), skipping walls with cutouts overlapping vents
     if r.vent_slots && outer_d > 30.0 && outer_h > 14.0 {
         let vz0 = outer_h - 6.0;
         let vz1 = outer_h - 2.5;
+        let left_blocked = cutout_walls.iter().any(|&(w, c0, c1)| w == "left" && c1 > vz0 - 1.0 && c0 < vz1 + 1.0);
+        let right_blocked = cutout_walls.iter().any(|&(w, c0, c1)| w == "right" && c1 > vz0 - 1.0 && c0 < vz1 + 1.0);
         let n_slots = ((inner_d - 12.0) / 6.0).floor().clamp(2.0, 6.0) as usize;
         let start_y = outer_d * 0.5 - ((n_slots as f64 - 1.0) * 6.0) * 0.5;
         for i in 0..n_slots {
             let cy = start_y + i as f64 * 6.0;
-            if r.connector_wall != "left" {
+            if !left_blocked {
                 out.push(box_step(
                     0,
                     false,
@@ -150,7 +241,7 @@ pub fn steps(r: &Request, pcb: &PcbSpec, x0: f64) -> Vec<Step> {
                     "cut",
                 ));
             }
-            if r.connector_wall != "right" {
+            if !right_blocked {
                 out.push(box_step(
                     0,
                     false,
@@ -255,16 +346,61 @@ pub fn steps(r: &Request, pcb: &PcbSpec, x0: f64) -> Vec<Step> {
 }
 
 pub fn reply(r: &Request, pcb: &PcbSpec, bodies: &[String]) -> Value {
+    let eff_standoff = effective_standoff(r, pcb);
+    let eff_headroom = effective_headroom(r, pcb);
     let outer_w = round(pcb.width + 2.0 * (r.clearance + r.wall));
     let outer_d = round(pcb.depth + 2.0 * (r.clearance + r.wall));
-    let outer_h = round(r.floor + r.standoff_height + pcb.thickness + r.headroom);
+    let outer_h = round(r.floor + eff_standoff + pcb.thickness + eff_headroom);
     json!({
         "pcb_body": pcb.body,
         "pcb_size_mm": [pcb.width, pcb.depth, pcb.thickness],
         "detected_holes": pcb.detected_holes,
+        "detected_components": pcb.detected_components,
+        "effective_headroom_mm": eff_headroom,
+        "effective_standoff_mm": eff_standoff,
+        "auto_connector_cutouts": pcb.auto_connectors.len(),
         "standoffs": pcb.holes.len(),
         "outer_size_mm": [outer_w, outer_d, outer_h],
         "lid_style": r.lid_style,
         "bodies": bodies,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pcb_inspect::ConnectorCutout;
+
+    #[test]
+    fn auto_adjusts_headroom_standoffs_and_cuts_connectors() {
+        let pcb = PcbSpec {
+            body: "PCB".into(),
+            width: 60.0,
+            depth: 40.0,
+            thickness: 1.6,
+            holes: vec![[3.5, 3.5]],
+            detected_holes: 1,
+            detected_components: 3,
+            max_top_component_height: 18.0,
+            max_bottom_component_depth: 6.0,
+            auto_connectors: vec![ConnectorCutout {
+                name: "J1".into(),
+                wall: "right".into(),
+                offset_along: 20.0,
+                width: 10.0,
+                z_bottom: 1.6,
+                z_top: 8.1,
+            }],
+        };
+        let r = request(&json!({"lid_style": "none"})).unwrap();
+        assert_eq!(effective_headroom(&r, &pcb), 20.0);
+        assert_eq!(effective_standoff(&r, &pcb), 7.0);
+        let s = steps(&r, &pcb, 0.0);
+        assert!(!s.is_empty());
+        let rep = reply(&r, &pcb, &["PCB Enclosure Base".into()]);
+        assert_eq!(rep["detected_components"], 3);
+        assert_eq!(rep["auto_connector_cutouts"], 1);
+        assert_eq!(rep["effective_headroom_mm"], 20.0);
+        assert_eq!(rep["effective_standoff_mm"], 7.0);
+    }
 }

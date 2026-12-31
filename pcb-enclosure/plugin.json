@@ -1,11 +1,13 @@
 {
   "id": "pcb-enclosure",
   "name": "PCB Enclosure Wizard",
-  "version": "0.1.0",
-  "min_host_version": "0.68.0",
+  "version": "0.2.0",
+  "min_host_version": "0.70.0",
   "description": "One-click 3D-printable enclosures and carrier trays from any selected PCB body: auto-detects mounting hole cylinders for exact standoffs, adds connector cutouts, vent slots, flanges, and snap or screw lids.",
   "capabilities": [
-    "commands@0.2"
+    "commands@0.2",
+    "storage@0.1",
+    "forms@0.1"
   ],
   "updates": {
     "github": "Hainlein4711/solidcraft-pcb-enclosure"
@@ -17,7 +19,8 @@
       "model.faces",
       "solid.box",
       "solid.cylinder",
-      "view.fit"
+      "view.fit",
+      "plugin.preview"
     ],
     "limits": {
       "fuel": 1000000000,
@@ -29,7 +32,8 @@
         "label": "PCB Enclosure",
         "entries": [
           "build-enclosure",
-          "pcb-tray"
+          "pcb-tray",
+          "edit-last"
         ],
         "icon": "icons/pcb-enclosure.svg"
       }
@@ -45,18 +49,20 @@
           "x-solidcraft-sections": "collapsible",
           "x-solidcraft-submit-label": "Build Enclosure",
           "x-solidcraft-icon": "icons/build-enclosure.svg",
-          "required": ["pcb_body"],
           "properties": {
             "pcb_body": {
               "type": "array",
               "title": "PCB body",
-              "description": "Select the PCB body (imported from KiCad or modelled in SolidCraft).",
-              "minItems": 1,
+              "description": "Select the PCB body (leave empty to auto-detect a KiCad-imported body named PCB).",
               "maxItems": 1,
-              "items": { "type": "object" },
+              "items": {
+                "type": "object"
+              },
               "x-solidcraft-selection": {
                 "version": 1,
-                "accept": ["body"]
+                "accept": [
+                  "body"
+                ]
               },
               "x-solidcraft-section": "Board & mounting",
               "x-solidcraft-help": "https://github.com/Hainlein4711/solidcraft-pcb-enclosure#readme"
@@ -67,6 +73,27 @@
               "description": "Scans vertical cylindrical holes in the board for exact standoff placement; falls back to 4 corners if none are found.",
               "default": true,
               "x-solidcraft-section": "Board & mounting"
+            },
+            "auto_detect_components": {
+              "type": "boolean",
+              "title": "Auto-detect KiCad components & connectors",
+              "description": "Reads nearby component keep-out bodies (e.g. from KiCad PCB Importer) to size headroom, standoffs, and edge connector cutouts.",
+              "default": true,
+              "x-solidcraft-section": "Board & mounting"
+            },
+            "component_margin": {
+              "type": "number",
+              "title": "Top component margin",
+              "description": "Extra clearance above the tallest detected component keep-out.",
+              "default": 2.0,
+              "minimum": 0.5,
+              "maximum": 15.0,
+              "unit": "mm",
+              "x-solidcraft-section": "Board & mounting",
+              "x-solidcraft-visible-when": {
+                "field": "auto_detect_components",
+                "eq": true
+              }
             },
             "standoff_height": {
               "type": "number",
@@ -144,9 +171,18 @@
               "description": "Snap-fit lip lid, screw-mount lid, or open top.",
               "default": "snap",
               "oneOf": [
-                { "const": "snap", "title": "Snap-fit lip lid" },
-                { "const": "screw", "title": "Screw-hole lid" },
-                { "const": "none", "title": "No lid (open top)" }
+                {
+                  "const": "snap",
+                  "title": "Snap-fit lip lid"
+                },
+                {
+                  "const": "screw",
+                  "title": "Screw-hole lid"
+                },
+                {
+                  "const": "none",
+                  "title": "No lid (open top)"
+                }
               ],
               "x-solidcraft-section": "Features & cutouts"
             },
@@ -156,11 +192,26 @@
               "description": "Wall for a centered USB / power connector opening.",
               "default": "front",
               "oneOf": [
-                { "const": "front", "title": "Front wall (-Y)" },
-                { "const": "back", "title": "Back wall (+Y)" },
-                { "const": "left", "title": "Left wall (-X)" },
-                { "const": "right", "title": "Right wall (+X)" },
-                { "const": "none", "title": "No connector cutout" }
+                {
+                  "const": "front",
+                  "title": "Front wall (-Y)"
+                },
+                {
+                  "const": "back",
+                  "title": "Back wall (+Y)"
+                },
+                {
+                  "const": "left",
+                  "title": "Left wall (-X)"
+                },
+                {
+                  "const": "right",
+                  "title": "Right wall (+X)"
+                },
+                {
+                  "const": "none",
+                  "title": "No connector cutout"
+                }
               ],
               "x-solidcraft-section": "Features & cutouts"
             },
@@ -210,18 +261,20 @@
           "x-solidcraft-field-order": "declared",
           "x-solidcraft-submit-label": "Create PCB Tray",
           "x-solidcraft-icon": "icons/pcb-tray.svg",
-          "required": ["pcb_body"],
           "properties": {
             "pcb_body": {
               "type": "array",
               "title": "PCB body",
-              "description": "Select the PCB body to build a carrier tray for.",
-              "minItems": 1,
+              "description": "Select the PCB body (leave empty to auto-detect a KiCad-imported body named PCB).",
               "maxItems": 1,
-              "items": { "type": "object" },
+              "items": {
+                "type": "object"
+              },
               "x-solidcraft-selection": {
                 "version": 1,
-                "accept": ["body"]
+                "accept": [
+                  "body"
+                ]
               },
               "x-solidcraft-help": "https://github.com/Hainlein4711/solidcraft-pcb-enclosure#readme"
             },
@@ -272,7 +325,20 @@
             }
           }
         }
+      },
+      {
+        "name": "edit-last",
+        "effect": "read",
+        "input_schema": {
+          "type": "object",
+          "title": "Edit Last Part",
+          "x-solidcraft-field-order": "declared",
+          "x-solidcraft-submit-label": "Reopen Last Dialog",
+          "x-solidcraft-icon": "icons/edit-last.svg",
+          "properties": {}
+        }
       }
-    ]
+    ],
+    "data_format": 1
   }
 }

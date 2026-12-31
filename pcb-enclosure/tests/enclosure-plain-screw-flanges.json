@@ -3,7 +3,7 @@
   "description": "Build a flanged screw-lid enclosure from a plain PCB using 4-corner standoff fallback.",
   "design": "sample-pcb-plain.sc",
   "params": {
-    "pcb_body": ["Plain PCB"],
+    "pcb_body": [{"type": "body", "name": "Plain PCB"}],
     "lid_style": "screw",
     "mounting_flanges": true,
     "connector_wall": "left"

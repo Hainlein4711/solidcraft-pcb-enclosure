@@ -4,7 +4,7 @@
 
 Select any PCB body in SolidCraft (for example, a board imported via **[KiCad PCB Importer](https://workshop.solidcraft.io/plugin/hainlein/kicad-import)** or modelled directly) and generate a matching 3D-printable enclosure or open carrier tray in one click. **PCB Enclosure Wizard** automatically reads the board dimensions and detects vertical cylindrical mounting holes to place standoffs at the exact coordinates — falling back to four corner standoffs on boards without holes.
 
-**Requires SolidCraft 0.68.0 or newer.**
+**Requires SolidCraft 0.70.0 or newer.**
 
 ## Install
 
@@ -20,8 +20,9 @@ The plugin requests no folder access, no command groups, and no network permissi
 
 | Tool | In the PCB Enclosure drop-down | Description |
 |---|---|---|
-| `pcb-enclosure.build-enclosure` | **PCB Enclosure from Board** | Generates a custom 2-piece enclosure (base + snap or screw lid) sized to the selected PCB, with auto-detected mounting standoffs, connector cutout, optional vent slots, and optional mounting flanges. |
+| `pcb-enclosure.build-enclosure` | **PCB Enclosure from Board** | Generates a custom 2-piece enclosure (base + snap or screw lid) sized to the selected PCB (or auto-detects `"PCB"` from KiCad PCB Importer), with auto-detected mounting standoffs, component keep-out headroom & edge connector cutouts, optional vent slots, and optional mounting flanges. |
 | `pcb-enclosure.pcb-tray` | **PCB Carrier Tray** | Generates an open test-bench / mounting carrier tray with matching standoffs and weight-saving center cutout. |
+| `pcb-enclosure.edit-last` | **Edit Last Part** | Reopens the last enclosure or tray dialog in the current design pre-filled with its previous values. |
 
 ## Previews
 
